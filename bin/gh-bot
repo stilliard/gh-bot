@@ -71,12 +71,13 @@ print_review_help() {
   cat <<'EOF'
 USAGE:
   gh-bot review --repo owner/repo --pr N [--request-changes]
-                [--path FILE --line N] ["text"]
+                [--path FILE --line N|START-END] ["text"]
 
 Defaults to a comment review. Use --request-changes for a formal change request.
 With both --path and --line, the message starts a thread on the new side
 of the diff. Otherwise it becomes the review summary. Pass the message
 as a trailing argument, via --body, or on stdin.
+Use --line 32-40 for one thread covering lines 32 through 40 inclusive.
 
 EXAMPLE:
   gh-bot review --repo owner/repo --pr 123 --request-changes \
@@ -287,7 +288,7 @@ cmd_comment() {
 }
 
 cmd_review() {
-  local repo="" pr="" path="" line="" event=COMMENT body token body_arg=() fields=()
+  local repo="" pr="" path="" line="" start_line="" event=COMMENT body token body_arg=() fields=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --repo|--pr|--path|--line|--body)
@@ -310,12 +311,23 @@ cmd_review() {
     return 1
   fi
   if [[ -n "$path" || -n "$line" ]]; then
-    [[ -n "$path" && "$line" =~ ^[1-9][0-9]*$ ]] || { echo "Supply --path and a positive --line together" >&2; return 1; }
+    if [[ -z "$path" || ! "$line" =~ ^([1-9][0-9]*)(-([1-9][0-9]*))?$ ]]; then
+      echo "Supply --path with --line N or --line START-END" >&2
+      return 1
+    fi
+    if [[ -n "${BASH_REMATCH[3]}" ]]; then
+      start_line=${BASH_REMATCH[1]}
+      line=${BASH_REMATCH[3]}
+      (( start_line < line )) || { echo "Range start must precede the end line" >&2; return 1; }
+    fi
   fi
   body=$(read_body "${body_arg[@]}")
   [[ "$body" =~ [^[:space:]] ]] || { echo "Review text required" >&2; return 1; }
   if [[ -n "$path" ]]; then
     fields=(-f "comments[][path]=$path" -F "comments[][line]=$line" -f "comments[][side]=RIGHT" -f "comments[][body]=$body")
+    if [[ -n "$start_line" ]]; then
+      fields+=(-F "comments[][start_line]=$start_line" -f "comments[][start_side]=RIGHT")
+    fi
   else
     fields=(-f "body=$body")
   fi

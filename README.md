@@ -70,6 +70,10 @@ gh-bot review --repo owner/repo --pr 123 "Suggestion: Consider reusing the fixtu
 gh-bot review --repo owner/repo --pr 123 --request-changes \
   --path src/Example.php --line 42 "Blocking: Please handle missing IDs."
 
+# Start one thread covering lines 32 through 40 inclusive on the new side of the diff
+gh-bot review --repo owner/repo --pr 123 --path src/Example.php --line 32-40 \
+  "Suggestion: Reuse the existing validation helper here."
+
 # Reply to an existing PR review (line) comment thread
 gh-bot reply --repo owner/repo --pr 123 --comment-id 987654321 \
   "Fixed in a1b2c3d, thanks!"
