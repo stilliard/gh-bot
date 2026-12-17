@@ -30,6 +30,7 @@ USAGE:
 
 COMMANDS:
   comment          Post a general comment on an issue or PR
+  review           Submit a PR review, optionally on a changed line
   reply            Reply to an existing PR review (line) comment thread
   issue-create     Create a new issue
   issue-update     Update an existing issue (title/body/state/labels/assignees)
@@ -63,6 +64,23 @@ EXAMPLES:
   Multi-line
   comment body.
   BODY
+EOF
+}
+
+print_review_help() {
+  cat <<'EOF'
+USAGE:
+  gh-bot review --repo owner/repo --pr N [--request-changes]
+                [--path FILE --line N] ["text"]
+
+Defaults to a comment review. Use --request-changes for a formal change request.
+With both --path and --line, the message starts a thread on the new side
+of the diff. Otherwise it becomes the review summary. Pass the message
+as a trailing argument, via --body, or on stdin.
+
+EXAMPLE:
+  gh-bot review --repo owner/repo --pr 123 --request-changes \
+    --path src/Example.php --line 42 "Blocking: Please handle missing IDs."
 EOF
 }
 
@@ -144,6 +162,9 @@ case "${1:-}" in
     ;;
   comment)
     for arg in "$@"; do [[ "$arg" == "-h" || "$arg" == "--help" ]] && { print_comment_help; exit 0; }; done
+    ;;
+  review)
+    for arg in "$@"; do [[ "$arg" == "-h" || "$arg" == "--help" ]] && { print_review_help; exit 0; }; done
     ;;
   reply)
     for arg in "$@"; do [[ "$arg" == "-h" || "$arg" == "--help" ]] && { print_reply_help; exit 0; }; done
@@ -265,6 +286,44 @@ cmd_comment() {
   echo "Comment posted on ${repo}#${number}"
 }
 
+cmd_review() {
+  local repo="" pr="" path="" line="" event=COMMENT body token body_arg=() fields=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --repo|--pr|--path|--line|--body)
+        [[ -n "${2:-}" && "$2" != --* ]] || { echo "Missing value for $1" >&2; return 1; }
+        case "$1" in
+          --repo) repo="$2" ;;
+          --pr) pr="$2" ;;
+          --path) path="$2" ;;
+          --line) line="$2" ;;
+          --body) body_arg+=("$2") ;;
+        esac
+        shift 2 ;;
+      --request-changes) event=REQUEST_CHANGES; shift ;;
+      --*) echo "gh-bot review: unknown option '$1'" >&2; return 1 ;;
+      *) body_arg+=("$1"); shift ;;
+    esac
+  done
+  if [[ ! "$repo" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ || ! "$pr" =~ ^[1-9][0-9]*$ || ${#body_arg[@]} -gt 1 ]]; then
+    print_review_help >&2
+    return 1
+  fi
+  if [[ -n "$path" || -n "$line" ]]; then
+    [[ -n "$path" && "$line" =~ ^[1-9][0-9]*$ ]] || { echo "Supply --path and a positive --line together" >&2; return 1; }
+  fi
+  body=$(read_body "${body_arg[@]}")
+  [[ "$body" =~ [^[:space:]] ]] || { echo "Review text required" >&2; return 1; }
+  if [[ -n "$path" ]]; then
+    fields=(-f "comments[][path]=$path" -F "comments[][line]=$line" -f "comments[][side]=RIGHT" -f "comments[][body]=$body")
+  else
+    fields=(-f "body=$body")
+  fi
+  token=$(get_installation_token "$repo")
+  [[ -n "$token" && "$token" != null ]] || { echo "Could not obtain installation token" >&2; return 1; }
+  GH_TOKEN="$token" gh api "repos/$repo/pulls/$pr/reviews" -f "event=$event" "${fields[@]}" --jq '.html_url'
+}
+
 cmd_reply() {
   local repo="" pr="" comment_id="" body_arg=()
   while [[ $# -gt 0 ]]; do
@@ -381,11 +440,12 @@ main() {
   [[ $# -gt 0 ]] && shift || true
   case "$sub" in
     comment) cmd_comment "$@" ;;
+    review) cmd_review "$@" ;;
     reply) cmd_reply "$@" ;;
     issue-create) cmd_issue_create "$@" ;;
     issue-update) cmd_issue_update "$@" ;;
     *)
-      echo "usage: gh-bot <comment|reply|issue-create|issue-update> [options]" >&2
+      echo "usage: gh-bot <comment|review|reply|issue-create|issue-update> [options]" >&2
       exit 1
       ;;
   esac

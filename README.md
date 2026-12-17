@@ -18,7 +18,7 @@ settings → Permissions & events):
 |-------------------------|----------------|------------------------------------------------|
 | Metadata                | Read-only      | Required baseline for all GitHub Apps          |
 | Issues                  | Read and write | `comment`, `issue-create`, `issue-update`      |
-| Pull requests           | Read and write | `comment`, `reply` (PR review comment threads) |
+| Pull requests           | Read and write | `comment`, `review`, `reply` |
 
 After changing permissions on an existing App, you must accept the updated
 permissions on each installation (GitHub will prompt you, or re-visit
@@ -61,6 +61,14 @@ gh-bot comment --repo owner/repo --number 123 <<'EOF'
 Multi-line
 comment body.
 EOF
+
+# Submit a review summary (defaults to COMMENT)
+gh-bot review --repo owner/repo --pr 123 "Suggestion: Consider reusing the fixture."
+
+# Request changes and start a thread on the new side of the diff.
+# Repositories requiring thread resolution block merging until resolved.
+gh-bot review --repo owner/repo --pr 123 --request-changes \
+  --path src/Example.php --line 42 "Blocking: Please handle missing IDs."
 
 # Reply to an existing PR review (line) comment thread
 gh-bot reply --repo owner/repo --pr 123 --comment-id 987654321 \
